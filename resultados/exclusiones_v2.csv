@@ -1,0 +1,13 @@
+regla,despachos,ordenes
+base cruda,1443904,913221
+fuera: despachos con 0 millas totales,58336,41436
+fuera: estatus distinto de E,8668,7819
+fuera: orden con estatus mezclados,0,0
+fuera: duplicado orden+despacho,0,0
+fuera: sin orden,0,0
+fuera: fecha inicio faltante,0,0
+fuera: fecha fin faltante,847,299
+fuera: fin antes de inicio,155,80
+fuera: millas negativas,0,0
+fuera: millas no suman,0,0
+quedan,1375898,863587

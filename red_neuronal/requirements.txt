@@ -1,0 +1,4 @@
+tensorflow>=2.16
+pandas>=2.0
+pyarrow
+numpy

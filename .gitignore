@@ -1,0 +1,32 @@
+# Datos confidenciales de la empresa
+*.parquet
+*.npy
+data.csv
+Transmex_*.csv
+Location_Keys.csv
+*_mapping.csv
+split_ordenes*.csv
+split_ordenes*.zip
+entrenamiento_nn.zip
+
+# Salidas de entrenamiento (config.json guarda el vocabulario con nombres reales)
+red_neuronal/resultados/
+red_neuronal/resultados_*/**/config.json
+*.keras
+resumen_runs.csv
+ranking.csv
+logs/
+
+# Python / LaTeX / sistema
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+.DS_Store
+Thumbs.db

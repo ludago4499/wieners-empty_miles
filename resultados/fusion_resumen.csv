@@ -1,0 +1,13 @@
+metrica,valor
+filas base anterior,1443928
+filas extracto 17 nov,1443904
+filas alineadas (paso 1),1307489
+pares verificados,1435784
+  por orden+despacho,1293958
+  por alineacion,37
+  por atributos,141789
+filas base sin pareja,8144
+pares con millas iguales,1412880
+pares con |dif millas| <= 1,1434936
+origen con coordenadas,1443756
+destino con coordenadas,1443928

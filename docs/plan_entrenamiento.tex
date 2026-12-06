@@ -1,0 +1,129 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\setlist{itemsep=1pt, topsep=2pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\let\oldus\_
+\renewcommand{\_}{\oldus\allowbreak}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\cmd}[1]{\par\smallskip\colorbox{black!6}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small\ttfamily #1}}\par\smallskip}
+
+\title{\vspace{-1.5cm}Lab training plan for the empty-miles neural network}
+\author{Transmex challenge team}
+\date{November 30, 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.8cm}
+
+\section*{1. What we are training}
+
+The code of the team's network was not available, so it was rebuilt from the saved models in \texttt{modelo\_red\_v2} (architecture, embedding sizes, losses, calibration) and kept identical in method: one embedding per categorical input of size $\min(24, \max(6, \mathrm{round}(2\sqrt{n})))$, normalized numeric inputs, dense blocks with Batch Normalization and Dropout, two softplus outputs (\texttt{EMPTY\_MILES} and \texttt{LOADED\_MILES}), Adam with learning rate reduction, early stopping, and a calibration factor per target fitted on validation. What changes: it trains on the merged clean database (status E, 80/10/10 split by order), cities are used without their state, and new inputs are available as options.
+
+Everything is precomputed in \texttt{entrenamiento\_nn.zip} (21 MB): the feature table \texttt{dataset\_nn.parquet} (1,373,605 dispatches) and four scripts. The lab computers only train.
+
+\section*{2. Configuration grid}
+
+Each configuration is named \texttt{FEATURES\_SCOPE\_HEAD\_WIDTH}, for example \texttt{G\_COM\_LOG\_W}. The grid has $4 \times 2 \times 2 \times 3 = 48$ configurations, each run with 3 seeds (144 runs).
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lY}
+\toprule
+\textbf{Axis} & \textbf{Options} \\
+\midrule
+Features & \textbf{B}: inputs of \texttt{modelo\_red\_v2} (direction, line of business, origin city, destination city, shipper, dispatch sequence, month, weekday). \textbf{X}: B plus the previous dispatch of the same tractor (previous destination and type, free days, same city as previous destination, terminal, division). \textbf{G}: X plus distances from the location keys (origin to destination, previous destination to origin). \textbf{F}: G plus time windows of the November 17 extract (pickup and delivery window widths, pickup vs start date). \\
+Scope & \textbf{COM}: train on commercial dispatches only. \textbf{ALL}: train on all dispatches with the deadhead flag as an input. \\
+Head & \textbf{LOG}: $\log(1+y)$ target with Huber loss (team model A). \textbf{MSE}: linear target with MSE loss (team models B to E). \\
+Width & \textbf{C}: 64-32. \textbf{W}: 256-128-64 (team models A and B). \textbf{L}: 512-256-128 (new). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Test runs already done} (full data, 2 CPU cores). All configurations are compared on the same population: commercial dispatches of the validation split, calibrated predictions.
+
+\begin{center}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Configuration & MAE empty & $R^2$ empty & MAE loaded & $R^2$ loaded & Time \\
+\midrule
+\texttt{B\_COM\_LOG\_W} (team inputs) & 14.67 & 0.429 & 98.7 & 0.692 & 1.4 min \\
+\texttt{G\_COM\_LOG\_W} & \textbf{8.58} & \textbf{0.649} & 76.4 & 0.794 & 2.4 min \\
+\texttt{F\_ALL\_LOG\_L} & 8.92 & 0.646 & \textbf{60.4} & \textbf{0.840} & 6.5 min \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Context and distances cut the error on empty miles by 41\%. The B result matches the team's earlier validation $R^2$ of about 0.45, which confirms the rebuild. The $R^2$ of 0.642 in Avance 2 was measured on a different split and population, so it is not directly comparable. The largest run used 2.3 GB of RAM.
+
+\section*{3. Setup on each computer (about 15 minutes)}
+
+\begin{enumerate}
+\item Copy \texttt{entrenamiento\_nn.zip} to the computer and unzip it. Python 3.10 to 3.13 works.
+\item Install the libraries and run a 1-minute smoke test:
+\cmd{pip install -r requirements.txt\\python train\_nn.py -{}-config B\_COM\_LOG\_C -{}-sample 0.05 -{}-epochs 1}
+The last line must start with \texttt{DONE}. Delete the \texttt{resultados} folder it creates.
+\item Disable sleep and screen lock, keep the charger connected, and leave the terminal open.
+\end{enumerate}
+
+\section*{4. Launching the grid}
+
+Every computer runs the same command with its own number. Jobs are dealt round robin, first one seed of every configuration and then the extra seeds, so stopping early still leaves a full first pass. A finished run is never repeated, so the command can be relaunched after a crash.
+
+\cmd{python run\_cola.py -{}-maquina 1 -{}-maquinas 6 -{}-procesos 2 -{}-horas 1.25}
+
+\begin{itemize}
+\item \texttt{-{}-maquina}: 1 to 6, different on each computer. With 5 computers use \texttt{-{}-maquinas 5} on all of them.
+\item \texttt{-{}-procesos}: runs in parallel. Use 2 with 8 GB of RAM, 3 with 16 GB, 4 with 32 GB. CPU threads are split automatically.
+\item \texttt{-{}-horas}: no new run starts after this time. Runs in progress finish (at most 25 minutes each).
+\end{itemize}
+
+\textbf{Expected time.} Measured runs take 1.4 to 6.5 minutes on 2 cores, about 3.5 on average. With 6 computers and 2 processes each (12 slots), the 144 runs take about 12 rounds, roughly 45 minutes, less on lab CPUs with more cores. With 5 computers, about 55 minutes.
+
+\section*{5. Collecting results and choosing the model}
+
+\begin{enumerate}
+\item From each computer copy its \texttt{resultados} folder to a shared place (USB, OneDrive or Teams) as \texttt{resultados\_m1}, \texttt{resultados\_m2}, and so on.
+\item On one computer run:
+\cmd{python recolectar.py resultados\_m1 resultados\_m2 resultados\_m3 resultados\_m4 resultados\_m5 resultados\_m6}
+It writes \texttt{ranking.csv}, one row per configuration averaged over seeds, best first.
+\item Choose the configuration with the lowest mean validation MAE on empty miles, as long as its spread across seeds (\texttt{MAE\_vacias\_sd}) is small compared with the gap to the next one. Prefer the simpler one when two are within one standard deviation.
+\item Only for the chosen configuration, report the test metrics (\texttt{MAE\_vacias\_test}, \texttt{R2\_vacias\_test}, \texttt{sesgo\_test\_pct}). Do not pick by test.
+\item \textbf{Optional second phase} if 30 minutes remain: retrain the top 3 configurations with more patience and 5 new seeds, spread over all computers.
+\cmd{python run\_cola.py -{}-maquina 1 -{}-maquinas 6 -{}-procesos 2 -{}-horas 0.5 -{}-configs CFG1,CFG2,CFG3 -{}-semillas 1,2,3,4,5 -{}-patience 6 -{}-epochs 60}
+\end{enumerate}
+
+Each run folder keeps \texttt{modelo.keras}, \texttt{config.json} (vocabulary, scales and calibration factors), \texttt{historia.csv} and \texttt{metricas.csv}, so the chosen model can be loaded directly to produce costs for the GA-SA.
+
+\section*{6. Timeline and checklist}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lY}
+\toprule
+0:00 to 0:15 & Copy the zip, install, smoke test on every computer. \\
+0:15 & Launch \texttt{run\_cola.py} on all computers with their numbers. \\
+0:15 to 1:15 & First pass (one seed of all 48 configurations) finishes in about 20 minutes, the rest are extra seeds. Check logs in \texttt{resultados/*.log} if a line says ERROR. \\
+1:15 to 1:30 & Copy results, run \texttt{recolectar.py}, pick the model. Optional second phase if time remains. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{itemize}
+\item If \texttt{pip install tensorflow} fails, check the Python version (\texttt{python -{}-version}); TensorFlow needs a 64-bit Python 3.10 to 3.13.
+\item Do not open the dataset in Excel; it truncates at 1,048,576 rows.
+\item Distances use real city coordinates; keep real city and shipper names out of the submitted material.
+\item The previous-dispatch features are known for any candidate tractor, so the chosen model can score candidate assignments in the GA-SA, not only historical ones.
+\end{itemize}
+
+\end{document}

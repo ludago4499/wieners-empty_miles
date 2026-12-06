@@ -1,0 +1,24 @@
+\subsection*{Resultados de la red neuronal}
+
+Se entrenaron 47 de las 48 configuraciones planeadas (134 corridas en 6 computadoras, con semillas 42, 7 y 123; \texttt{X\_COM\_LOG\_W} no alcanzó a correr y seis configuraciones quedaron con una o dos semillas). Todas se comparan sobre la misma población: despachos comerciales del conjunto de validación, con predicciones calibradas para que el total estimado de millas vacías coincida con el observado. La Tabla~\ref{tab:red_validacion} resume la mejor configuración de cada grupo de variables.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{llrrrrr}
+\toprule
+Variables & Configuración & Semillas & MAE vacías & $R^2$ vacías & MAE cargadas & $R^2$ cargadas \\
+\midrule
+B: originales & \texttt{B\_COM\_LOG\_W} & 3 & 14.72 & 0.428 & 95.9 & 0.702 \\
+X: + despacho previo & \texttt{X\_COM\_LOG\_L} & 3 & 10.58 & 0.568 & 82.1 & 0.745 \\
+G: + distancias & \texttt{G\_COM\_LOG\_W} & 3 & 8.50 & 0.650 & 75.2 & 0.798 \\
+F: + ventanas de tiempo & \texttt{F\_COM\_LOG\_L} & 2 & \textbf{8.34} & 0.656 & 72.8 & 0.808 \\
+\bottomrule
+\end{tabular}
+\caption{Mejor configuración por grupo de variables. Validación, despachos comerciales, predicción calibrada, promedio sobre semillas. MAE en millas.}
+\label{tab:red_validacion}
+\end{table}
+
+Las variables explican casi toda la mejora. Agregar el contexto del despacho previo del mismo tractor reduce el MAE de millas vacías 28.1\% respecto a las variables originales, las distancias entre ciudades lo reducen otro 19.7\% y las ventanas de tiempo aportan 1.9\% adicional. La pérdida Huber sobre $\log(1+y)$ obtiene menor MAE que MSE lineal en todos los grupos (8.34 contra 9.56 en F), mientras que MSE obtiene un $R^2$ ligeramente mayor (0.668 contra 0.656), porque optimiza el error cuadrático. Entrenar solo con despachos comerciales es mejor para millas vacías (8.34 contra 8.81), y entrenar con todos los despachos es mejor para millas cargadas ($R^2$ 0.844 contra 0.808). Las redes mediana (256-128-64) y grande (512-256-128) quedan dentro de 0.1 millas entre sí y superan a la compacta (64-32). La variación entre semillas es pequeña: la desviación estándar del MAE es menor a 0.25 millas en las configuraciones principales.
+
+Se eligió \texttt{F\_COM\_LOG\_L} por tener el menor MAE de validación (8.34, desviación estándar 0.04 entre semillas), con una ventaja de 0.07 millas sobre \texttt{F\_COM\_LOG\_W} mayor que su variación entre semillas; ambas son prácticamente equivalentes y la diferencia con \texttt{G\_COM\_LOG\_W} es de 2\%. Se usa la semilla 42, con MAE de validación de 8.31 y $R^2$ de 0.657. En el conjunto de prueba, evaluado una sola vez, el modelo elegido obtiene MAE de 8.60 millas, $R^2$ de 0.641 y un sesgo agregado de 1.8\% en millas vacías, y MAE de 76.0 millas con $R^2$ de 0.809 en millas cargadas. Sin calibrar, el MAE sería menor (7.06) pero el total de millas vacías quedaría subestimado 18.5\%; como el GA-SA compara totales de millas de reposicionamiento, se usa la predicción calibrada.

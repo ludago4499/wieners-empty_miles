@@ -1,0 +1,135 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\setlist{itemsep=1pt, topsep=2pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\let\oldus\_
+\renewcommand{\_}{\oldus\allowbreak}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\cmd}[1]{\par\smallskip\colorbox{black!6}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small\ttfamily #1}}\par\smallskip}
+
+\title{\vspace{-1.5cm}Handoff: data, neural network and how to test the GA-SA}
+\author{Transmex challenge team}
+\date{November 30, 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.8cm}
+
+This document is for whoever takes over the GA-SA. It summarizes what is done, what the neural network training will deliver, and the procedure to test the GA with simulated annealing against the historical operation.
+
+\section*{1. What we have done}
+
+\textbf{One database.} The previous database and the November 17 masked extract contain the same dispatches; the extract only masks names and adds pickup coordinates and time windows. We merged them (99.4\% of rows paired and verified) keeping the real names, miles and the original \texttt{IS\_DEADHEAD\_ORDER} of the previous database, plus the new columns and coordinates for 99.99\% of origins and destinations from \texttt{Location\_Keys.csv}.
+
+\textbf{Cleaning.} Dispatches with 0 total miles are removed one by one; then an order is removed whole if it is not entirely status E or has a missing or inverted date. Result: 862,151 orders and 1,373,605 dispatches. Deadhead uses \texttt{IS\_DEADHEAD\_ORDER}: 412,241 dispatches (30.0\%) with 68.9\% of the empty miles.
+
+\textbf{Split and cut-off dates.} Each order goes to one set according to the date of its \emph{first} dispatch, with cuts on day boundaries. The same split is stored in \texttt{dataset\_nn.parquet}, \texttt{base\_fusionada\_limpia.parquet} and \texttt{split\_ordenes\_fusion.csv} (column \texttt{SPLIT}).
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lccYrr}
+\toprule
+\texttt{SPLIT} & First dispatch from & to & Any dispatch starts & Dispatches & Orders \\
+\midrule
+train & 2023-01-01 & 2025-12-25 & 2023-01-01 to 2026-03-07 & 1,108,276 & 689,154 \\
+validation & 2025-12-26 & 2026-05-13 & 2025-12-26 to 2026-07-22 & 136,207 & 86,708 \\
+test & 2026-05-14 & 2026-09-29 & 2026-05-14 to 2026-09-29 & 129,122 & 86,289 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Because orders are kept whole, a few later dispatches of an order fall after its cut (train up to 2026-03-07, validation up to 2026-07-22). \textbf{Only dispatches starting from 2026-07-23 belong exclusively to test orders.} Use that range for GA-SA instances.
+
+\textbf{Feature table} \texttt{dataset\_nn.parquet}: one row per clean dispatch, joined to the merged base by \texttt{SOURCE\_ROW}. It has no dates or tractor numbers; take those from \texttt{base\_fusionada\_limpia.parquet}.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{p{3.2cm}Y}
+\toprule
+Group & Columns \\
+\midrule
+Keys and targets & \texttt{SOURCE\_ROW}, \texttt{ORDER\_NUMBER}, \texttt{SPLIT}, \texttt{IS\_DH}, \texttt{EMPTY\_MILES}, \texttt{LOADED\_MILES} \\
+Dispatch & \texttt{NORTHBOUND\_SOUTHBOUND\_TYPE}, \texttt{LINE\_OF\_BUSINESS}, \texttt{C\_O} and \texttt{C\_D} (origin and destination city, without state), \texttt{SHIPPER\_CODE}, \texttt{TRUCK\_TERMINAL}, \texttt{TRUCK\_DIVISION}, \texttt{DISPATCH\_TERMINAL\_LINE\_OF\_BUSINESS}, \texttt{DISPATCH\_SEQUENCE}, \texttt{START\_MONTH}, \texttt{START\_DOW} \\
+Previous dispatch of the tractor & \texttt{PREV\_DEST}, \texttt{PREV\_TIPO} (COM, DH, NONE), \texttt{DIAS\_LIBRE} (0 to 30), \texttt{MISMA\_CIUDAD\_PREV}, \texttt{ES\_PRIMERO}, \texttt{CONTEXTO\_VALIDO} \\
+Distances & \texttt{DIST\_OD\_KM} and \texttt{DIST\_PREV\_KM} as $\log(1+\mathrm{km})$ of straight-line distance, \texttt{GEO\_OD\_OK}, \texttt{GEO\_PREV\_OK} \\
+Time windows & \texttt{PICKUP\_WIN\_H}, \texttt{DELIV\_WIN\_H}, \texttt{PICKUP\_TO\_DELIV\_H} (log hours), \texttt{PICKUP\_VS\_START\_D} (days), \texttt{WIN\_OK}, \texttt{REQUIRED\_DELIVERY\_FLAG} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Neural network.} The team's MLP was rebuilt from the saved models in \texttt{modelo\_red\_v2} with the same method (embeddings, dense blocks with Batch Normalization and Dropout, two softplus outputs for empty and loaded miles, calibration on validation). The lab is training 48 configurations with several seeds (see \texttt{plan\_entrenamiento.pdf}). Reference runs on commercial dispatches, calibrated:
+
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Configuration & Val.\ MAE empty & Val.\ $R^2$ & Test MAE empty & Test $R^2$ \\
+\midrule
+\texttt{B\_COM\_LOG\_W} (team inputs) & 14.67 & 0.429 & 15.20 & 0.381 \\
+\texttt{G\_COM\_LOG\_W} (+ context, distances) & 8.58 & 0.649 & 8.48 & 0.650 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section*{2. What the training will deliver}
+
+\begin{itemize}
+\item \texttt{ranking.csv} from \texttt{recolectar.py}: one row per configuration, mean and spread over seeds, ranked by validation MAE on empty miles. The chosen configuration is the best one whose advantage is larger than its spread across seeds; its test metrics are reported once.
+\item The folder of the chosen run with \texttt{modelo.keras} and \texttt{config.json} (vocabulary, scales, calibration factors).
+\item \texttt{predecir.py} loads that folder and predicts calibrated miles for any table with the right columns:
+\cmd{from predecir import cargar\_modelo, predecir\\m = cargar\_modelo(carpeta="resultados/G\_COM\_LOG\_W\_s42")\\p = predecir(modelo=m, df=tabla) \# PRED\_EMPTY\_MILES, PRED\_LOADED\_MILES}
+Running \texttt{python predecir.py CARPETA} prints the test MAE as a check (8.48 for the reference run).
+\end{itemize}
+
+\section*{3. How to test the GA-SA}
+
+\textbf{3.1 Instances.} Use only dispatches starting from 2026-07-23 (Section 1). An instance is a terminal and a window of 2 to 3 days. Start small and scale: terminal A has about 19 commercial dispatches per day in test, so 3 days give about 57 tasks; then terminals B to E, and finally terminal F (about 290 per day). Run at least 10 instances.
+
+\textbf{3.2 Tasks.} Commercial dispatches (\texttt{IS\_DEADHEAD\_ORDER} false) of the terminal that start in the window, with origin, destination, start and end dates, loaded miles and pickup window when available. Deadhead moves are not tasks: they are what the optimizer decides.
+
+\textbf{3.3 Tractors.} The tractors that historically served those tasks plus any other tractor of the terminal active that week. Initial state of each tractor: location equal to the destination of its last dispatch (any status, total miles above 0, from \texttt{base\_fusionada.parquet}) ending before the window, available from that end date, plus its last trip type, terminal and division.
+
+\textbf{3.4 Cost of tractor $t$ doing task $k$.} The repositioning miles from the tractor's location to the task's origin, in this order of preference:
+\begin{enumerate}
+\item Same city: 0.
+\item The network's \texttt{PRED\_EMPTY\_MILES} for the candidate pair. Build one row per pair with the task's own columns and these candidate columns: \texttt{PREV\_DEST} = location of $t$; \texttt{PREV\_TIPO} = last trip type of $t$; \texttt{DIAS\_LIBRE} = start of $k$ minus available date of $t$ (clipped to 0 to 30); \texttt{MISMA\_CIUDAD\_PREV} = 1 if location equals \texttt{C\_O}; \texttt{DIST\_PREV\_KM} = $\log(1+\text{km})$ from location to origin; \texttt{GEO\_PREV\_OK} = 1; \texttt{ES\_PRIMERO} = 0; \texttt{CONTEXTO\_VALIDO} = 1; \texttt{TRUCK\_TERMINAL} and \texttt{TRUCK\_DIVISION} of $t$. Predict all pairs in one call; it is fast.
+\item Fallback if the network is not ready: historical median miles for the city pair, else straight-line km $\times$ 1.2 / 1.609.
+\end{enumerate}
+
+\textbf{3.5 Feasibility.} Dates have day resolution. Tractor $t$ can take task $k$ if its available date plus the travel days to the origin is not later than the start of $k$ (or the late pickup when there is a window). Travel days: repositioning miles / 450 (45 mph, 10 hours of driving per day), rounded up. After the task, $t$ is at the destination of $k$ and available from the end date of $k$. One task at a time per tractor.
+
+\textbf{3.6 GA-SA.} Chromosome: a permutation of the tasks. Decoder: take tasks in that order and give each to the feasible tractor with the lowest cost, updating its location and date, so one tractor can chain several tasks (the preliminary run never reused tractors and left 4 of 18 tasks unassigned). Fitness: total repositioning miles plus 10,000 per unassigned task. SA as local search on the best individuals with swap and insertion moves. Record the best fitness per generation.
+
+\textbf{3.7 Baseline and metrics.} Evaluate the historical assignment of the same tasks with the \emph{same} cost function (each historical tractor's sequence decoded in its historical order) and also report the recorded \texttt{EMPTY\_MILES} of those dispatches. Reduction: $R = (M_{\text{hist}} - M_{\text{model}}) / M_{\text{hist}} \times 100$. Also report unassigned tasks, tractors used, run time, and mean and standard deviation over at least 5 GA-SA seeds per instance.
+
+\textbf{3.8 Robustness (Monte Carlo).} For the chosen GA-SA settings, rerun each instance after removing or adding 10 to 20\% of the tasks at random and delaying the availability of random tractors by 1 day. Report how the reduction changes.
+
+\section*{4. Files}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lY}
+\toprule
+\texttt{base\_fusionada\_limpia.parquet} & Clean merged base with dates, tractors, cities, coordinates, \texttt{IS\_DEADHEAD\_ORDER} and \texttt{SPLIT}. \\
+\texttt{base\_fusionada.parquet} & Full merge before cleaning; use it for tractor positions before a window. \\
+\texttt{entrenamiento\_nn.zip} & \texttt{dataset\_nn.parquet}, \texttt{train\_nn.py}, \texttt{run\_cola.py}, \texttt{recolectar.py}, \texttt{preparar\_dataset\_nn.py}. \\
+\texttt{predecir.py} & Loads a trained run and predicts calibrated miles. \\
+\texttt{plan\_entrenamiento.pdf}, \texttt{decision\_base\_datos.pdf} & Lab training plan and description of the merge. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Reading parquet needs \texttt{pandas} and \texttt{pyarrow}. Do not open the bases in Excel (it stops at 1,048,576 rows). Keep real city and shipper names out of the submitted material.
+
+\end{document}

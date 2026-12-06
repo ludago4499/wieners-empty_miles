@@ -1,0 +1,105 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\setlist{itemsep=2pt, topsep=3pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{\vspace{-1.2cm}Which database to use for phase 3\\\large November 17 masked extract vs.\ previous database}
+\author{Transmex challenge team}
+\date{November 30, 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.6cm}
+
+\section{Context}
+
+The plan for phase 3 is to train on 80\% of the orders with status E, build deadhead (DH) dispatches from the data, and use them to evaluate dispatch and repositioning decisions. Empty miles come from moving a tractor from where one trip ends (destination) to where the next one starts (origin), so the analysis needs both ends of every trip. We have three data sources:
+
+\begin{itemize}
+\item \textbf{Previous database} (\texttt{data.csv}): 1,443,928 dispatches, January 2023 to September 2026, with real city, state, terminal and shipper codes.
+\item \textbf{November 17 extract} (\texttt{Transmex\_student\_extract\_masked\_\allowbreak 2026-11-17.csv}): 1,443,904 dispatches over the same period. It adds pickup coordinates, pickup and delivery windows, \texttt{EMPTY\_CALL\_DATE} and \texttt{REQUIRED\_DELIVERY\_FLAG}, but every identifier is masked (\texttt{ORIGIN\_CITY\_1095}, \texttt{ORDER\_1}, \texttt{TRACTOR\_1974}) and \texttt{IS\_DEADHEAD\_ORDER} was removed.
+\item \textbf{Location keys} (\texttt{Location\_Keys.csv}): a catalog of 47,029 cities (USA 42,385, Canada 3,698, Mexico 926) with code, state, name and coordinates in degrees and arcseconds.
+\end{itemize}
+
+The files already in the \texttt{fase3} folder (\texttt{master}, \texttt{red\_comercial}, distance matrices, network models, GA/SA results) were all built from the previous database. None of their identifiers match the November 17 extract (0\% overlap in orders, tractors, cities, shippers and terminals).
+
+\section{Same operations, different packaging}
+
+Both databases describe the same operation. After applying identical cleaning rules (drop dispatches with 0 total miles, keep only orders whose dispatches are all status E, drop orders with a missing end date or an end before the start) the results are almost the same:
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{Ycc}
+\toprule
+ & \textbf{Previous database} & \textbf{November 17 extract} \\
+\midrule
+Raw dispatches / orders & 1,443,928 / 913,241 & 1,443,904 / 913,221 \\
+Clean dispatches / orders (E only) & 1,373,605 / 862,151 & 1,375,898 / 863,587 \\
+DH dispatches (\texttt{LOADED\_MILES} = 0, total $>$ 0) & 422,032 (30.7\%) & 422,179 (30.7\%) \\
+Share of empty miles inside DH dispatches & 69.4\% & 69.4\% \\
+First day after the 80\% train cut & 2025-12-26 & 2025-12-30 \\
+Origins located with the keys & 99.99\% & 97.9\% (decoded, see Section 3) \\
+Destinations located with the keys & 99.99\% & about 15\% reliable \\
+Pickup and delivery windows & no & yes (from 2024; 88\% missing in 2023) \\
+Compatible with existing \texttt{fase3} code & yes & needs re-keying \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The row order of both files is also the same: 98.1\% of the first 1,000 rows share empty miles, loaded miles, dispatch number and start date. The DH definition based on loaded miles therefore gives the same answer on either base, and the choice depends only on locations and time windows.
+
+\textbf{Note on counts.} The DH count of 289,155 seen in Excel is an artifact: Excel holds at most 1,048,576 rows, so it silently dropped the last 395,329 dispatches of the extract. All counts in this document come from pandas reading the full files.
+
+\section{The location problem in the November 17 extract}
+
+The masked cities do not join the location keys directly. Two indirect routes exist:
+
+\begin{itemize}
+\item \textbf{Origins (works).} The pickup coordinates are stored in arcseconds, the same unit as the keys. 85\% of the non-zero pickups match a catalog city exactly. Grouping by masked origin city gives an unambiguous mapping (median agreement 100\%) for 1,204 of the 1,941 masked origins, which together cover 97.9\% of dispatches.
+\item \textbf{Destinations (does not work well).} Destinations have no coordinates and their numbering is independent of the origin numbering (0.3\% agreement when matching by the same number). Inferring a destination from the origin of the next dispatch of the same order is clean (median agreement 100\%) but covers only about 15\% of dispatches. Chaining by tractor covers more but is noisy (median agreement 56\%) because dates are whole days, so dispatches on the same day cannot be ordered reliably.
+\end{itemize}
+
+Without destinations we cannot compute the repositioning leg (previous destination to next origin), which is exactly the quantity the project studies. The company can no longer be asked for the masked to real mapping before the submission.
+
+\section{Options}
+
+\textbf{A. November 17 extract with decoded origins.} Keeps the newest data and the time windows. Destinations stay unknown for most dispatches, so distances and repositioning must be estimated from mileage between masked pairs, and maps can only show origins. The \texttt{fase3} pipeline has to be rebuilt on masked keys. High effort, partial result.
+
+\textbf{B. Previous database with the location keys.} Origins and destinations are known for 99.99\% of dispatches, real distances and maps are possible, and the existing \texttt{fase3} code and outputs keep working. The cost is losing the pickup and delivery windows and \texttt{EMPTY\_CALL\_DATE}; the optimization would use dispatch start and end dates (day resolution) as time windows, as it does now. DH has to be rebuilt as \texttt{LOADED\_MILES} = 0 and total $>$ 0 to match the agreed definition, instead of using \texttt{IS\_DEADHEAD\_ORDER}.
+
+\textbf{C. Previous database plus the new columns.} Because the row order matches, the time windows could be attached to the previous database row by row. This gives the most complete base, but it reverses the masking the company applied to the new extract. It should only be done with the professor's approval, and the alignment must be checked on every row (dates and miles) before trusting it.
+
+\section{Recommendation}
+
+Use \textbf{option B} for the submission. Destinations are essential for empty miles, the previous database has them for practically every dispatch, both bases give the same E orders and the same DH counts, and the existing phase 3 code already runs on it. The November 17 extract adds time windows but no new operations, and without destinations it cannot support the core analysis in the time left.
+
+Conditions for using it:
+\begin{enumerate}
+\item Apply the same cleaning and split as defined for the extract: drop 0 total mile dispatches, keep E orders only, drop orders with invalid dates, split 80/10/10 by the date of each order's first dispatch with cuts on day boundaries (train until 2025-12-25, validation until 2026-05-13, test after).
+\item Define DH as \texttt{LOADED\_MILES} = 0 with \texttt{TOTAL\_MILES} $>$ 0 and report that the remaining 30.6\% of empty miles sit inside loaded dispatches.
+\item State in the report that the November 17 extract was reviewed and set aside because destinations could not be decoded, and that both bases produce the same order and DH counts.
+\item Keep real names out of the submitted material where possible (aggregate by state or region, refer to shippers and terminals by code), since the company chose to mask them in the newer extract.
+\item If time allows and the professor approves, test option C to add time windows to the optimization.
+\end{enumerate}
+
+\section{Next steps}
+
+\begin{itemize}
+\item Run \texttt{split\_y\_dh.py} on \texttt{data.csv} (it already works on that file) and share the resulting \texttt{split\_ordenes.csv} as the single split for the whole team.
+\item Join origin and destination codes to \texttt{Location\_Keys.csv} by city code and state to obtain coordinates for maps and distance checks.
+\item Rebuild the DH flag in the \texttt{fase3} inputs with the agreed definition and retrain the model on the new split.
+\item Do not use Excel to count or filter the full databases.
+\end{itemize}
+
+\end{document}
