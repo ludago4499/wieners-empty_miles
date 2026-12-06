@@ -1,0 +1,3 @@
+instance,config,method,n,factibilidad,millas_media,millas_sd,reduccion_media,reduccion_sd
+inst_00,base,GA,5,0.0,,,,
+inst_00,base,GA-SA,5,0.0,,,,

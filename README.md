@@ -17,7 +17,12 @@ Las bases de datos de la empresa son confidenciales y **no están en el reposito
    - `recolectar.py` junta los resultados y los ordena por MAE de validación.
    - `predecir.py` carga una corrida entrenada y predice millas vacías y cargadas calibradas.
    - `resultados_referencia/` tiene métricas e historial de entrenamiento de tres corridas de prueba.
-5. **Optimización GA-SA**: ver `docs/handoff_ga_sa.pdf` para el cálculo del costo tractor-carga con la red y el respaldo por distancia.
+   - `modelo_final/F_COM_LOG_L_s42/` tiene métricas e historial del modelo elegido (los pesos no se incluyen).
+5. **Optimización GA-SA** (`optimizacion/`):
+   - `ga_transmex.py` es la versión final (v3): algoritmo genético con recocido simulado, costo híbrido red/distancia, disponibilidad por hora, comparación contra histórico y voraz, y Monte Carlo opcional. Instrucciones en `optimizacion/README.md`.
+   - `versiones_anteriores/` tiene v1 y v2.
+   - `resultados/` tiene las salidas agregadas de v3: evaluación final (10 instancias × 5 semillas), sensibilidad en validación, estabilidad y Monte Carlo. Solo `corridas.csv`, `resumen.csv`, convergencia, mejor solución, `monte_carlo.csv` y gráficas; sin IDs de orden o tractor.
+   - `docs/handoff_ga_sa.pdf` explica el cálculo del costo tractor-carga con la red.
 
 ## Documentos (`docs/`)
 
@@ -36,6 +41,7 @@ Conteos de exclusiones por regla, resumen de despachos DH por partición y por a
 
 ```
 pip install -r red_neuronal/requirements.txt
+pip install -r optimizacion/requirements_keras.txt
 ```
 
 Leer parquet requiere `pandas` y `pyarrow`.

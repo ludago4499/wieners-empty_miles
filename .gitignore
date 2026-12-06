@@ -30,3 +30,14 @@ __pycache__/
 *.synctex.gz
 .DS_Store
 Thumbs.db
+
+# Salidas del GA con IDs de orden/tractor o ubicaciones
+inst_*_asignacion.csv
+inst_*_historico.csv
+inst_*_historico_violaciones.csv
+inst_*_intervalos.csv
+inst_*_sin_asignar.csv
+inst_*_ventanas_comerciales.csv
+inst_*_compromisos_estimados.csv
+optimizacion/F_COM_LOG_L_s42/
+optimizacion/resultados_*.zip
